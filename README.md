@@ -44,5 +44,3 @@ Anemoi/
 ## License
 
 MIT License. Designed with precision for Project Daedalus.
-
-<!-- Performance: 60 FPS locked via concentric geometry rendering -->

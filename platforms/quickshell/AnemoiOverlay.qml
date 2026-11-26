@@ -294,6 +294,7 @@ PanelWindow {
                 .filter(function(t) {
                     return t.workspace && t.workspace.id === wsId &&
                            t.lastIpcObject && t.lastIpcObject.size &&
+                           !t.lastIpcObject.hidden &&
                            ((t.lastIpcObject.class || "").indexOf("quickshell") === -1);
                 })
                 .map(function(t) {
@@ -314,9 +315,10 @@ PanelWindow {
                     const dx = w.x - drift.x;
                     const dy = w.y - drift.y;
                     const speed = Math.hypot(dx, dy);
+                    const resized = Math.abs(w.w - drift.w) > 20;
 
-                    // Moving window flings accumulated snow off into the air!
-                    if (speed > 4.5) {
+                    // Moving window (not resizing/tiling swap) flings accumulated snow off into the air!
+                    if (speed > 18.0 && !resized) {
                         for (let c = 0; c < drift.cols.length; c += 2) {
                             if (drift.cols[c] > 1.5) {
                                 const px = drift.x + (c / drift.cols.length) * drift.w;
@@ -631,19 +633,22 @@ PanelWindow {
                     p.x += p.vx + lateralDrift;
                     p.y += p.vy;
 
-                    // Deposit into organic window snowdrift
-                    if (p.y > 0) {
+                    // Deposit into organic window snowdrift (inset for curved window corners, let background/foreground flakes pass to ground)
+                    if (p.y > 0 && p.layer === 1) {
                         for (let j = 0; j < obs.length; j++) {
                             const o = obs[j];
-                            if (p.y >= o.y - 2 && p.y <= o.y + 6 && p.x >= o.x && p.x <= o.x + o.w) {
+                            const inset = Math.min(16, o.w * 0.08);
+                            const sx = o.x + inset;
+                            const sw = Math.max(20, o.w - inset * 2);
+                            if (p.y >= o.y - 2 && p.y <= o.y + 6 && p.x >= sx && p.x <= sx + sw) {
                                 const drift = canvas.snowdrifts[o.addr];
                                 if (drift) {
-                                    const col = Math.floor(((p.x - o.x) / o.w) * drift.cols.length);
-                                    if (col >= 0 && col < drift.cols.length) {
-                                        drift.cols[col] = Math.min(16, drift.cols[col] + 0.55);
+                                    const col = Math.floor(((p.x - sx) / sw) * drift.cols.length);
+                                    if (col >= 1 && col < drift.cols.length - 1) {
+                                        drift.cols[col] = Math.min(18, drift.cols[col] + 0.45 + Math.random() * 0.65);
                                     }
                                 }
-                                p.y = -10 - Math.random() * 50;
+                                p.y = -10 - Math.random() * 80;
                                 p.x = Math.random() * w;
                                 break;
                             }
@@ -655,10 +660,10 @@ PanelWindow {
                         if (canvas.groundDrift && canvas.groundDrift.length) {
                             const gCol = Math.floor((p.x / w) * canvas.groundDrift.length);
                             if (gCol >= 0 && gCol < canvas.groundDrift.length) {
-                                canvas.groundDrift[gCol] = Math.min(32, canvas.groundDrift[gCol] + 0.45);
+                                canvas.groundDrift[gCol] = Math.min(38, canvas.groundDrift[gCol] + 0.40 + Math.random() * 0.45);
                             }
                         }
-                        p.y = -15 - Math.random() * 40;
+                        p.y = -15 - Math.random() * 80;
                         p.x = Math.random() * w;
                     }
 
@@ -722,7 +727,7 @@ PanelWindow {
                 }
 
                 // =============================================================
-                // B. RENDER WINDOW PILLOWY SNOWBANKS (Soft organic scallops)
+                // B. RENDER WINDOW PILLOWY SNOWBANKS (Curved corner inset + scallops)
                 // =============================================================
                 for (let j = 0; j < obs.length; j++) {
                     const o = obs[j];
@@ -730,49 +735,59 @@ PanelWindow {
                     if (!drift || !drift.cols.length) continue;
 
                     const cols = drift.cols;
-                    const step = o.w / (cols.length - 1);
+                    const inset = Math.min(16, o.w * 0.08);
+                    const sx = o.x + inset;
+                    const sw = Math.max(20, o.w - inset * 2);
+                    const step = sw / (cols.length - 1);
 
                     let maxDepth = 0;
                     for (let c = 0; c < cols.length; c++) {
                         if (cols[c] > maxDepth) maxDepth = cols[c];
                     }
-                    if (maxDepth < 0.8) continue; // No flat lines when snow is empty!
+                    if (maxDepth < 0.8) continue;
 
                     ctx.save();
-                    const winSnowGrad = ctx.createLinearGradient(o.x, o.y - 14, o.x, o.y + 4);
+                    const winSnowGrad = ctx.createLinearGradient(sx, o.y - 16, sx, o.y + 3);
                     winSnowGrad.addColorStop(0.0, "rgba(255, 255, 255, 0.98)");
                     winSnowGrad.addColorStop(0.65, "rgba(240, 246, 255, 0.92)");
-                    winSnowGrad.addColorStop(1.0, "rgba(205, 225, 245, 0.65)");
+                    winSnowGrad.addColorStop(1.0, "rgba(205, 225, 245, 0.55)");
 
                     ctx.fillStyle = winSnowGrad;
                     ctx.beginPath();
-                    ctx.moveTo(o.x, o.y + 2);
+                    ctx.moveTo(sx, o.y + 2);
 
                     for (let c = 0; c < cols.length; c++) {
-                        const px = o.x + c * step;
-                        const py = o.y - cols[c];
-                        if (c === 0) ctx.lineTo(px, py);
+                        // Smooth edge taper near curved window corners
+                        let edgeTaper = 1.0;
+                        if (c === 0 || c === cols.length - 1) edgeTaper = 0.0;
+                        else if (c === 1 || c === cols.length - 2) edgeTaper = 0.45;
+                        else if (c === 2 || c === cols.length - 3) edgeTaper = 0.8;
+
+                        const px = sx + c * step;
+                        const py = o.y - cols[c] * edgeTaper + 1;
+                        if (c === 0) ctx.lineTo(px, o.y + 2);
                         else {
-                            const prevX = o.x + (c - 1) * step;
-                            const prevY = o.y - cols[c - 1];
+                            const prevEdge = (c - 1 === 0) ? 0.0 : (c - 1 === 1 || c - 1 === cols.length - 2) ? 0.45 : (c - 1 === 2 || c - 1 === cols.length - 3) ? 0.8 : 1.0;
+                            const prevX = sx + (c - 1) * step;
+                            const prevY = o.y - cols[c - 1] * prevEdge + 1;
                             const midX = (prevX + px) / 2;
                             const midY = (prevY + py) / 2;
                             ctx.quadraticCurveTo(prevX, prevY, midX, midY);
                         }
                     }
-                    ctx.lineTo(o.x + o.w, o.y + 2);
+                    ctx.lineTo(sx + sw, o.y + 2);
                     ctx.closePath();
                     ctx.fill();
 
-                    // Fluffy scalloped snow crests (NO flat stroke line!)
+                    // Fluffy scalloped snow crests inset from rounded edges
                     ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
-                    for (let c = 1; c < cols.length - 1; c += 2) {
+                    for (let c = 2; c < cols.length - 2; c += 2) {
                         const ch = cols[c];
-                        if (ch > 1.8) {
-                            const px = o.x + c * step;
-                            const py = o.y - ch;
+                        if (ch > 1.6) {
+                            const px = sx + c * step;
+                            const py = o.y - ch + 1;
                             ctx.beginPath();
-                            ctx.arc(px, py + 1, Math.min(8, ch * 0.75), Math.PI * 0.9, Math.PI * 0.1, false);
+                            ctx.arc(px, py + 1, Math.min(9, ch * 0.78), Math.PI * 0.9, Math.PI * 0.1, false);
                             ctx.fill();
                         }
                     }
@@ -1216,28 +1231,35 @@ PanelWindow {
                     p.x += p.vx + stormWind * 1.5;
                     p.y += p.vy;
 
-                    for (let j = 0; j < obs.length; j++) {
-                        const o = obs[j];
-                        if (p.y >= o.y - 4 && p.y <= o.y + 8 && p.x >= o.x && p.x <= o.x + o.w) {
-                            if (canvas.splashes.length < 50) {
-                                canvas.splashes.push({
-                                    x: p.x,
-                                    y: o.y,
-                                    r: 1.5,
-                                    maxR: 5 + Math.random() * 4,
-                                    alpha: 0.8
-                                });
+                    // Only foreground heavy drops collide with window tops so rain density stays uniform below windows
+                    if (p.thick > 1.25) {
+                        for (let j = 0; j < obs.length; j++) {
+                            const o = obs[j];
+                            if (p.y >= o.y - 6 && p.y <= o.y + 16 && p.x >= o.x + 12 && p.x <= o.x + o.w - 12) {
+                                if (canvas.splashes.length < 45) {
+                                    canvas.splashes.push({
+                                        x: p.x,
+                                        y: o.y,
+                                        r: 1.5,
+                                        maxR: 5 + Math.random() * 4,
+                                        alpha: 0.8
+                                    });
+                                }
+                                p.y = -20 - Math.random() * h;
+                                p.x = Math.random() * (w + 400) - 200;
+                                p.vy = (12 + Math.random() * 16) * root.speed;
+                                p.vx = 1.0 + Math.random() * 2.2;
+                                p.len = 10 + Math.random() * 24;
+                                break;
                             }
-                            p.y = -20 - Math.random() * 250;
-                            p.x = Math.random() * (w + 400) - 200;
-                            p.len = 10 + Math.random() * 24;
-                            break;
                         }
                     }
 
                     if (p.y > h + 25) {
-                        p.y = -20 - Math.random() * 250;
+                        p.y = -20 - Math.random() * h;
                         p.x = Math.random() * (w + 400) - 200;
+                        p.vy = (12 + Math.random() * 16) * root.speed;
+                        p.vx = 1.0 + Math.random() * 2.2;
                         p.len = 10 + Math.random() * 24;
                     }
 

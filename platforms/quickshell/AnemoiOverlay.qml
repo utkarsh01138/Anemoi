@@ -345,10 +345,17 @@ PanelWindow {
                     drift.y = w.y;
                     drift.w = w.w;
                 } else {
-                    const colCount = Math.max(12, Math.ceil(w.w / 10));
+                    const colCount = Math.max(14, Math.ceil(w.w / 22));
                     const cols = [];
-                    for (let c = 0; c < colCount; c++) cols.push(0);
-                    snowdrifts[w.addr] = { cols: cols, w: w.w, x: w.x, y: w.y };
+                    const caps = [];
+                    const seed = Math.random() * 100;
+                    for (let c = 0; c < colCount; c++) {
+                        cols.push(0);
+                        // Organic rolling drift capacity (wind-swept hollows + deeper drifts)
+                        const wave = Math.sin(c * 0.45 + seed) * 4.5 + Math.cos(c * 1.1 + seed * 1.7) * 2.5;
+                        caps.push(Math.max(4, Math.min(20, 10.5 + wave + (Math.random() - 0.5) * 3.0)));
+                    }
+                    snowdrifts[w.addr] = { cols: cols, caps: caps, w: w.w, x: w.x, y: w.y };
                 }
             }
 
@@ -500,9 +507,12 @@ PanelWindow {
             if (w <= 0 || h <= 0) return;
 
             // Desktop Ground Snowbank Dunes (Permanent across desktop)
-            const gCols = Math.max(40, Math.ceil(w / 12));
+            const gCols = Math.max(32, Math.ceil(w / 26));
             groundDrift = [];
-            for (let g = 0; g < gCols; g++) groundDrift.push(2.0 + Math.random() * 3.0);
+            for (let g = 0; g < gCols; g++) {
+                const wave = Math.sin(g * 0.35) * 3.0 + Math.cos(g * 0.8) * 1.5;
+                groundDrift.push(Math.max(1.5, 4.0 + wave + Math.random() * 1.5));
+            }
 
             const m = root.mode;
             lastMode = m;
@@ -646,9 +656,12 @@ PanelWindow {
                                     const col = Math.floor(((p.x - sx) / sw) * drift.cols.length);
                                     if (col >= 1 && col < drift.cols.length - 1) {
                                         const add = 0.85 + Math.random() * 0.75;
-                                        drift.cols[col] = Math.min(20, drift.cols[col] + add);
-                                        if (col > 1) drift.cols[col - 1] = Math.min(20, drift.cols[col - 1] + add * 0.5);
-                                        if (col < drift.cols.length - 2) drift.cols[col + 1] = Math.min(20, drift.cols[col + 1] + add * 0.5);
+                                        const capC = drift.caps ? drift.caps[col] : 16;
+                                        const capL = drift.caps ? drift.caps[col - 1] : 16;
+                                        const capR = drift.caps ? drift.caps[col + 1] : 16;
+                                        drift.cols[col] = Math.min(capC, drift.cols[col] + add);
+                                        if (col > 1) drift.cols[col - 1] = Math.min(capL, drift.cols[col - 1] + add * 0.45);
+                                        if (col < drift.cols.length - 2) drift.cols[col + 1] = Math.min(capR, drift.cols[col + 1] + add * 0.45);
                                     }
                                 }
                                 p.y = -10 - Math.random() * 80;
@@ -714,18 +727,6 @@ PanelWindow {
                     ctx.closePath();
                     ctx.fill();
 
-                    // Pillowy soft rounded mounds along the ground crest
-                    ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
-                    for (let g = 0; g < canvas.groundDrift.length; g += 3) {
-                        const gh = canvas.groundDrift[g];
-                        if (gh > 3) {
-                            const gx = g * gStep;
-                            const gy = h - gh;
-                            ctx.beginPath();
-                            ctx.arc(gx, gy + 2, Math.min(12, gh * 0.75), Math.PI, 0, false);
-                            ctx.fill();
-                        }
-                    }
                     ctx.restore();
                 }
 
@@ -782,18 +783,6 @@ PanelWindow {
                     ctx.closePath();
                     ctx.fill();
 
-                    // Fluffy scalloped snow crests inset from rounded edges
-                    ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
-                    for (let c = 2; c < cols.length - 2; c += 2) {
-                        const ch = cols[c];
-                        if (ch > 1.6) {
-                            const px = sx + c * step;
-                            const py = o.y - ch + 1;
-                            ctx.beginPath();
-                            ctx.arc(px, py + 1, Math.min(9, ch * 0.78), Math.PI * 0.9, Math.PI * 0.1, false);
-                            ctx.fill();
-                        }
-                    }
                     ctx.restore();
                 }
 

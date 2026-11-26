@@ -603,7 +603,7 @@ PanelWindow {
                             cols[c] -= 0.15;
                             cols[c + 1] += 0.15;
                         }
-                        if (cols[c] > 0) cols[c] = Math.max(0, cols[c] - 0.002);
+                        if (cols[c] > 2.0) cols[c] = Math.max(0, cols[c] - 0.0002);
                     }
                 }
 
@@ -633,19 +633,22 @@ PanelWindow {
                     p.x += p.vx + lateralDrift;
                     p.y += p.vy;
 
-                    // Deposit into organic window snowdrift (inset for curved window corners, let background/foreground flakes pass to ground)
-                    if (p.y > 0 && p.layer === 1) {
+                    // Deposit into organic window snowdrift (inset for curved window corners; layer 0 passes to ground)
+                    if (p.y > 0 && p.layer >= 1) {
                         for (let j = 0; j < obs.length; j++) {
                             const o = obs[j];
                             const inset = Math.min(16, o.w * 0.08);
                             const sx = o.x + inset;
                             const sw = Math.max(20, o.w - inset * 2);
-                            if (p.y >= o.y - 2 && p.y <= o.y + 6 && p.x >= sx && p.x <= sx + sw) {
+                            if (p.y >= o.y - 3 && p.y <= o.y + 8 && p.x >= sx && p.x <= sx + sw) {
                                 const drift = canvas.snowdrifts[o.addr];
                                 if (drift) {
                                     const col = Math.floor(((p.x - sx) / sw) * drift.cols.length);
                                     if (col >= 1 && col < drift.cols.length - 1) {
-                                        drift.cols[col] = Math.min(18, drift.cols[col] + 0.45 + Math.random() * 0.65);
+                                        const add = 0.85 + Math.random() * 0.75;
+                                        drift.cols[col] = Math.min(20, drift.cols[col] + add);
+                                        if (col > 1) drift.cols[col - 1] = Math.min(20, drift.cols[col - 1] + add * 0.5);
+                                        if (col < drift.cols.length - 2) drift.cols[col + 1] = Math.min(20, drift.cols[col + 1] + add * 0.5);
                                     }
                                 }
                                 p.y = -10 - Math.random() * 80;
@@ -744,7 +747,7 @@ PanelWindow {
                     for (let c = 0; c < cols.length; c++) {
                         if (cols[c] > maxDepth) maxDepth = cols[c];
                     }
-                    if (maxDepth < 0.8) continue;
+                    if (maxDepth < 0.2) continue;
 
                     ctx.save();
                     const winSnowGrad = ctx.createLinearGradient(sx, o.y - 16, sx, o.y + 3);
